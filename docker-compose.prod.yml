@@ -1,0 +1,33 @@
+# docker-compose.prod.yml
+version: '3.8'
+
+services:
+  nginx:
+    restart: always
+    logging:
+      driver: "awslogs"
+      options:
+        awslogs-group: "vulnerable-apps"
+        awslogs-region: "us-east-1"
+    
+  node-app:
+    deploy:
+      mode: replicated
+      replicas: 2
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: start-first
+    logging:
+      driver: "awslogs"
+      options:
+        awslogs-group: "vulnerable-apps"
+        awslogs-stream: "node-app"

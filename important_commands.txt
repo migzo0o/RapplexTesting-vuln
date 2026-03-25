@@ -1,0 +1,38 @@
+# Build and start all services
+docker-compose up -d --build
+
+# View logs
+docker-compose logs -f
+
+# View specific service logs
+docker-compose logs -f node-app
+
+# Enter a container
+docker exec -it vulnerable-node sh
+docker exec -it vulnerable-python bash
+docker exec -it vulnerable-php sh
+
+# Restart a service
+docker-compose restart node-app
+
+# Stop all services
+docker-compose down
+
+# Stop and remove volumes (clean slate)
+docker-compose down -v
+
+# Scale services (if using swarm mode)
+docker-compose up -d --scale node-app=3
+
+# Update a single service
+docker-compose build node-app
+docker-compose up -d node-app
+
+# Inspect network
+docker network inspect vulnerable-network
+
+# Check resource usage
+docker stats
+
+# Clean up unused resources
+docker system prune -a

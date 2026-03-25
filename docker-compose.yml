@@ -1,0 +1,297 @@
+# docker-compose.yml
+version: '3.8'
+
+# Define networks for isolation
+networks:
+  vulnerable-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+          gateway: 172.20.0.1
+  monitoring-network:
+    driver: bridge
+
+# Define volumes for persistence
+volumes:
+  node_modules:
+    driver: local
+  python_cache:
+    driver: local
+  mysql_data:
+    driver: local
+  redis_data:
+    driver: local
+  uploads:
+    driver: local
+  logs:
+    driver: local
+
+services:
+  # ==================== REVERSE PROXY ====================
+  nginx:
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+      args:
+        - NGINX_VERSION=1.24
+    container_name: vulnerable-nginx
+    ports:
+      - "80:80"
+      - "443:443"  # HTTPS support
+      - "8080:8080" # Admin interface
+    networks:
+      vulnerable-network:
+        ipv4_address: 172.20.0.10
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/sites:/etc/nginx/conf.d:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - ./logs/nginx:/var/log/nginx
+      - uploads:/var/www/uploads
+    depends_on:
+      node-app:
+        condition: service_healthy
+      python-app:
+        condition: service_healthy
+      php-app:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    labels:
+      - "com.vulnerable-app.service=proxy"
+      - "com.vulnerable-app.environment=development"
+
+  # ==================== NODE.JS APPLICATION ====================
+  node-app:
+    build:
+      context: ./node-app
+      dockerfile: Dockerfile
+      target: development  # Multi-stage build
+      args:
+        - NODE_ENV=development
+    container_name: vulnerable-node
+    networks:
+      vulnerable-network:
+        ipv4_address: 172.20.0.20
+    ports:
+      - "3000:3000"  # Direct access for debugging
+      - "9229:9229"  # Node inspector for debugging
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_USER=vuln_user
+      - DB_PASSWORD=vuln_pass
+      - DB_NAME=vulnerable_db
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - SESSION_SECRET=vulnerable_secret_change_me
+      - DEBUG=app:*
+    volumes:
+      - ./node-app:/app
+      - node_modules:/app/node_modules  # Avoid overwriting node_modules
+      - uploads:/app/uploads
+      - logs:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ==================== PYTHON APPLICATION ====================
+  python-app:
+    build:
+      context: ./python-app
+      dockerfile: Dockerfile
+      target: development
+    container_name: vulnerable-python
+    networks:
+      vulnerable-network:
+        ipv4_address: 172.20.0.30
+    ports:
+      - "5000:5000"  # Direct access for debugging
+    environment:
+      - FLASK_ENV=development
+      - FLASK_APP=app.py
+      - FLASK_DEBUG=1
+      - DATABASE_URL=mysql://vuln_user:vuln_pass@mysql:3306/vulnerable_db
+      - REDIS_URL=redis://redis:6379/0
+      - SECRET_KEY=vulnerable_flask_secret
+    volumes:
+      - ./python-app:/app
+      - python_cache:/root/.cache  # Cache Python packages
+      - uploads:/app/uploads
+      - logs:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # ==================== PHP APPLICATION ====================
+  php-app:
+    build:
+      context: ./php-app
+      dockerfile: Dockerfile
+    container_name: vulnerable-php
+    networks:
+      vulnerable-network:
+        ipv4_address: 172.20.0.40
+    expose:
+      - "9000"
+    environment:
+      - PHP_FPM_ENV=development
+      - DB_HOST=mysql
+      - DB_USER=vuln_user
+      - DB_PASSWORD=vuln_pass
+      - DB_NAME=vulnerable_db
+      - REDIS_HOST=redis
+    volumes:
+      - ./php-app:/var/www/html
+      - uploads:/var/www/html/uploads
+      - logs:/var/log/php
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "php-fpm-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+
+  # ==================== MYSQL DATABASE ====================
+  mysql:
+    build:
+      context: ./mysql
+      dockerfile: Dockerfile
+    container_name: vulnerable-mysql
+    networks:
+      vulnerable-network:
+        ipv4_address: 172.20.0.50
+    ports:
+      - "3306:3306"  # External access for debugging
+    environment:
+      - MYSQL_ROOT_PASSWORD=root_password_change_me
+      - MYSQL_DATABASE=vulnerable_db
+      - MYSQL_USER=vuln_user
+      - MYSQL_PASSWORD=vuln_pass
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./mysql/my.cnf:/etc/mysql/conf.d/my.cnf
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    command: 
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --max_connections=200
+
+  # ==================== REDIS CACHE ====================
+  redis:
+    image: redis:7-alpine
+    container_name: vulnerable-redis
+    networks:
+      vulnerable-network:
+        ipv4_address: 172.20.0.60
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf
+    command: redis-server /usr/local/etc/redis/redis.conf
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ==================== PHPMyAdmin (Optional) ====================
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin:latest
+    container_name: vulnerable-phpmyadmin
+    networks:
+      vulnerable-network:
+        ipv4_address: 172.20.0.70
+    ports:
+      - "8081:80"
+    environment:
+      - PMA_HOST=mysql
+      - PMA_PORT=3306
+      - PMA_ARBITRARY=1
+      - UPLOAD_LIMIT=100M
+    depends_on:
+      - mysql
+    restart: unless-stopped
+    profiles:
+      - tools
+
+  # ==================== REDIS COMMANDER (Optional) ====================
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: vulnerable-redis-commander
+    networks:
+      vulnerable-network:
+        ipv4_address: 172.20.0.80
+    ports:
+      - "8082:8081"
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+    depends_on:
+      - redis
+    restart: unless-stopped
+    profiles:
+      - tools

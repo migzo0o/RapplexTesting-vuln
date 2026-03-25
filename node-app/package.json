@@ -1,0 +1,24 @@
+// node-app/package.json
+{
+  "name": "vulnerable-node-app",
+  "version": "1.0.0",
+  "description": "Vulnerable Node.js app for education",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "nodemon --inspect=0.0.0.0:9229 app.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "express-session": "^1.17.3",
+    "connect-redis": "^7.1.0",
+    "redis": "^4.6.5",
+    "mysql2": "^3.5.1",
+    "ejs": "^3.1.9",
+    "body-parser": "^1.20.2",
+    "cookie-parser": "^1.4.6"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  }
+}

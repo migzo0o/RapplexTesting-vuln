@@ -1,0 +1,14 @@
+# .dockerignore
+node_modules
+npm-debug.log
+.env
+.git
+.gitignore
+README.md
+.vscode
+.idea
+*.pyc
+__pycache__
+*.log
+uploads/
+logs/

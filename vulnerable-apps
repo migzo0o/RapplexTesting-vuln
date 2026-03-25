@@ -1,0 +1,31 @@
+# /etc/logrotate.d/vulnerable-apps
+/var/log/nginx/*.log {
+    daily
+    missingok
+    rotate 14
+    compress
+    delaycompress
+    notifempty
+    create 640 nginx adm
+    sharedscripts
+    postrotate
+        [ -f /var/run/nginx.pid ] && kill -USR1 `cat /var/run/nginx.pid`
+    endscript
+}
+
+/var/log/supervisor/*.log {
+    daily
+    missingok
+    rotate 7
+    compress
+    notifempty
+    create 640 root adm
+}
+
+/var/log/*.log {
+    daily
+    missingok
+    rotate 7
+    compress
+    notifempty
+}
